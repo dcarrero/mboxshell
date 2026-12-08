@@ -4,6 +4,15 @@ Todos los cambios relevantes de mboxshell se documentan en este fichero.
 
 El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el proyecto se ajusta a [Semantic Versioning](https://semver.org/lang/es/).
 
+## v1.5.0
+
+Fechas tal como las escribió el remitente, varios formatos de exportación en una pasada y las dependencias al día. 6 pruebas nuevas (377 en total). El formato del índice cambia (v8): los índices existentes se reconstruyen solos la primera vez que se abre cada buzón.
+
+- Corrección: **las fechas se muestran en la zona horaria del remitente.** Al indexar, la fecha se pasaba a UTC y se perdía el desfase original, así que un mensaje enviado a las `10:00 +0100` salía como `09:00 +0000` en la TUI, en `search` y en las salidas HTML, texto, CSV y JSON. Ahora el índice guarda el desfase de la cabecera `Date:` y todas las vistas muestran la hora tal como viene en ella (#62). La ordenación y `date:`, `before:`, `after:` siguen comparando en UTC; los nombres de fichero que llevan la fecha (`dts`) no cambian.
+- Novedad: **`export -f` admite varios formatos**, repitiendo la opción (`-f html -f csv`) o separándolos con comas (`-f html,csv,attachments`). El buzón se indexa, se abre y se filtra una sola vez, y todos los formatos se escriben en la misma carpeta `--output`, que en ese caso tiene que ser una carpeta (#61). Con `--dirname seq-no`, las páginas, la columna `File` del CSV y las carpetas de adjuntos comparten numeración, así que el flujo con pdf-toolkit queda en un solo comando.
+- Novedad: **nuevo formato de exportación `attachments`**, igual que el comando `attachments` pero limitado a los mensajes que elija `--query`. El comando `attachments` se mantiene.
+- Dependencias: sha2 0.11, hmac 0.13, getrandom 0.4, dirs 7, toml 1, html2text 0.17, clap_mangen 0.3 y actualizaciones compatibles. En Apple Silicon y Linux ARM, SHA-256 usa las extensiones criptográficas del procesador sin necesitar un compilador de C al compilar. mail-parser se queda en la 0.9 (la 1.0 pide Rust 1.98); Rust 1.88 sigue bastando para compilar.
+
 ## v1.4.2
 
 La exportación CSV puede señalar los ficheros de las otras exportaciones, y las dependencias están al día. 1 prueba nueva (371 en total); el índice sigue en v7.

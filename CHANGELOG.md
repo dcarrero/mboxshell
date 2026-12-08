@@ -4,6 +4,15 @@ All notable changes to mboxshell are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.5.0
+
+Dates as the sender wrote them, several export formats in one pass, and the dependencies up to date. 6 new tests (377 total). The index format changes (v8): existing indexes are rebuilt automatically the first time a mailbox is opened.
+
+- Fix: **dates are shown in the sender's time zone.** The date was converted to UTC when indexing and the original offset was lost, so a message sent at `10:00 +0100` appeared as `09:00 +0000` in the TUI, `search`, and the HTML, text, CSV and JSON outputs. The index now keeps the offset of the `Date:` header and every view shows the time as written there (#62). Sorting and `date:`, `before:`, `after:` still compare in UTC; file names built from the date (`dts`) do not change.
+- Feature: **`export -f` takes several formats**, repeated (`-f html -f csv`) or comma-separated (`-f html,csv,attachments`). The mailbox is indexed, opened and searched once, and every format is written into the same `--output` folder, which must then be a folder (#61). With `--dirname seq-no` the pages, the CSV `File` column and the attachment folders all share the numbering, so the pdf-toolkit pipeline is now a single command.
+- Feature: **new export format `attachments`**, the same as the `attachments` command but limited to the messages `--query` selects. The `attachments` command stays.
+- Dependencies: sha2 0.11, hmac 0.13, getrandom 0.4, dirs 7, toml 1, html2text 0.17, clap_mangen 0.3 and compatible updates. On Apple Silicon and Linux ARM, SHA-256 now uses the CPU's crypto extensions without a C compiler at build time. mail-parser stays at 0.9 (1.0 needs Rust 1.98); Rust 1.88 is still enough to build.
+
 ## v1.4.2
 
 The CSV export can point at the files of the other exports, and the dependencies are up to date. 1 new test (371 total); the index stays at v7.
