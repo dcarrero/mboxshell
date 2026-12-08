@@ -506,7 +506,10 @@ fn build_lines(
             lines.push(Line::from(vec![
                 Span::styled(i18n::tui_header_date(), theme.message_header_label),
                 Span::styled(
-                    entry.date.format("%a, %d %b %Y %H:%M:%S %z").to_string(),
+                    entry
+                        .local_date()
+                        .format("%a, %d %b %Y %H:%M:%S %z")
+                        .to_string(),
                     theme.message_header_value,
                 ),
             ]));

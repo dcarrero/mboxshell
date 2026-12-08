@@ -214,6 +214,7 @@ mod tests {
             offset: 0,
             length: 1000,
             date,
+            tz_offset: 0,
             from: EmailAddress {
                 display_name: String::new(),
                 address: from.to_string(),

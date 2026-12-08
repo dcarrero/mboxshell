@@ -1,6 +1,6 @@
 //! RFC 5322 header parsing: folding, encoded-words (RFC 2047), and date parsing.
 
-use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, TimeZone, Utc};
 use tracing::warn;
 
 use crate::model::address::EmailAddress;
@@ -43,9 +43,12 @@ pub fn parse_headers_to_entry_scanned(
     // raw headers) when there is no parseable `Date:`, instead of collapsing to
     // the Unix epoch (1970) — common for Gmail Takeout chats, drafts and many
     // automated messages.
-    let date = parse_date(&date_str)
-        .or_else(|| parse_from_line_date(&text))
-        .unwrap_or(DateTime::UNIX_EPOCH);
+    // Keep the sender's offset (issue #62): the index stores the instant in
+    // UTC for sorting and searching, plus the offset so every view and export
+    // shows the time as written in the `Date:` header.
+    let parsed_date = parse_date_with_offset(&date_str).or_else(|| parse_from_line_date(&text));
+    let date = parsed_date.map_or(DateTime::UNIX_EPOCH, |d| d.with_timezone(&Utc));
+    let tz_offset = parsed_date.map_or(0, |d| d.offset().local_minus_utc());
 
     let from_raw = get_header(&headers, "from").unwrap_or_default();
     let from = EmailAddress::parse(&decode_encoded_words(&from_raw));
@@ -122,6 +125,7 @@ pub fn parse_headers_to_entry_scanned(
         offset,
         length: message_length,
         date,
+        tz_offset,
         from,
         to,
         cc,
@@ -500,10 +504,18 @@ fn extract_all_angle_brackets(s: &str) -> Vec<String> {
     result
 }
 
-/// Parse an email date string in various common formats.
+/// Parse an email date string in various common formats, as a UTC instant.
 ///
 /// Supports RFC 2822, ISO 8601, and many broken real-world variants.
 pub fn parse_date(date_str: &str) -> Option<DateTime<Utc>> {
+    parse_date_with_offset(date_str).map(|d| d.with_timezone(&Utc))
+}
+
+/// Parse an email date string keeping the offset it was written with.
+///
+/// Same formats as [`parse_date`]. A value without any zone (asctime, IMAP
+/// without offset) is read as UTC, with a `+0000` offset.
+pub fn parse_date_with_offset(date_str: &str) -> Option<DateTime<FixedOffset>> {
     let trimmed = date_str.trim();
     if trimmed.is_empty() {
         return None;
@@ -520,12 +532,12 @@ pub fn parse_date(date_str: &str) -> Option<DateTime<Utc>> {
 
     // Try chrono's RFC 2822
     if let Ok(dt) = DateTime::parse_from_rfc2822(trimmed) {
-        return Some(dt.with_timezone(&Utc));
+        return Some(dt);
     }
 
     // Try ISO 8601 / RFC 3339
     if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
-        return Some(dt.with_timezone(&Utc));
+        return Some(dt);
     }
 
     // Remove leading day-of-week: "Thu, " or "Thu "
@@ -555,10 +567,10 @@ pub fn parse_date(date_str: &str) -> Option<DateTime<Utc>> {
     for candidate in [&no_dow, &no_dow_normalized] {
         for fmt in &formats {
             if let Ok(dt) = DateTime::parse_from_str(candidate, fmt) {
-                return Some(dt.with_timezone(&Utc));
+                return Some(dt);
             }
             if let Ok(ndt) = NaiveDateTime::parse_from_str(candidate, fmt) {
-                return Some(Utc.from_utc_datetime(&ndt));
+                return Some(Utc.from_utc_datetime(&ndt).fixed_offset());
             }
         }
     }
@@ -568,7 +580,7 @@ pub fn parse_date(date_str: &str) -> Option<DateTime<Utc>> {
         let replaced = replace_named_tz(candidate);
         for fmt in &formats {
             if let Ok(dt) = DateTime::parse_from_str(&replaced, fmt) {
-                return Some(dt.with_timezone(&Utc));
+                return Some(dt);
             }
         }
     }
@@ -583,7 +595,7 @@ pub fn parse_date(date_str: &str) -> Option<DateTime<Utc>> {
 }
 
 /// Attempt to parse a date using `mail-parser`'s built-in parser.
-fn mail_parser_date(input: &str) -> Option<DateTime<Utc>> {
+fn mail_parser_date(input: &str) -> Option<DateTime<FixedOffset>> {
     use mail_parser::MessageParser;
 
     // Wrap input in a minimal RFC 5322 message so mail-parser can parse it
@@ -591,9 +603,7 @@ fn mail_parser_date(input: &str) -> Option<DateTime<Utc>> {
     let parser = MessageParser::default();
     let parsed = parser.parse(fake_msg.as_bytes())?;
     let dt = parsed.date()?.to_rfc3339();
-    DateTime::parse_from_rfc3339(&dt)
-        .ok()
-        .map(|d| d.with_timezone(&Utc))
+    DateTime::parse_from_rfc3339(&dt).ok()
 }
 
 /// Normalize IMAP-style dates: `"16-JUL-2025 03:01:03"` → `"16 Jul 2025 03:01:03"`.
@@ -684,13 +694,13 @@ fn replace_named_tz(s: &str) -> String {
 /// fallback when a message has no parseable `Date:` header. The mbox `From_`
 /// line carries an asctime date after the sender:
 /// `From <sender> Www Mmm dd hh:mm:ss yyyy`.
-fn parse_from_line_date(headers: &str) -> Option<DateTime<Utc>> {
+fn parse_from_line_date(headers: &str) -> Option<DateTime<FixedOffset>> {
     let first = headers.lines().next()?;
     let rest = first.strip_prefix("From ")?;
     // Drop the envelope sender (first whitespace-delimited token); the rest is
     // the asctime date, which `parse_date` already knows how to read.
     let (_, date_part) = rest.split_once(char::is_whitespace)?;
-    parse_date(date_part.trim())
+    parse_date_with_offset(date_part.trim())
 }
 
 #[cfg(test)]
@@ -773,6 +783,45 @@ mod tests {
         assert_eq!(headers.len(), 2);
         assert_eq!(headers[0].0, "subject");
         assert_eq!(headers[0].1, "This is a long subject line");
+    }
+
+    #[test]
+    fn test_entry_keeps_header_offset() {
+        // Issue #62: the view must show `+0100`, not the UTC conversion.
+        let raw = b"From a@b.example Thu Jan 04 10:00:00 2024\nDate: Thu, 04 Jan 2024 10:00:00 +0100\nSubject: x\n\n";
+        let entry = parse_headers_to_entry(raw, 0, raw.len() as u64, 0).unwrap();
+        assert_eq!(entry.tz_offset, 3600);
+        assert_eq!(entry.date.to_rfc3339(), "2024-01-04T09:00:00+00:00");
+        assert_eq!(
+            entry
+                .local_date()
+                .format("%a, %d %b %Y %H:%M:%S %z")
+                .to_string(),
+            "Thu, 04 Jan 2024 10:00:00 +0100"
+        );
+    }
+
+    #[test]
+    fn test_entry_offset_named_and_negative() {
+        let raw = b"Date: Wed, 15 Jan 2025 10:00:00 -0430\n\n";
+        let entry = parse_headers_to_entry(raw, 0, raw.len() as u64, 0).unwrap();
+        assert_eq!(entry.tz_offset, -(4 * 3600 + 30 * 60));
+        assert_eq!(
+            entry.local_date().format("%H:%M %z").to_string(),
+            "10:00 -0430"
+        );
+
+        let raw = b"Date: Wed, 15 Jan 2025 10:00:00 CET\n\n";
+        let entry = parse_headers_to_entry(raw, 0, raw.len() as u64, 0).unwrap();
+        assert_eq!(entry.tz_offset, 3600);
+        assert_eq!(entry.local_date().format("%H:%M").to_string(), "10:00");
+    }
+
+    #[test]
+    fn test_entry_without_date_is_utc() {
+        let raw = b"Subject: no date\n\n";
+        let entry = parse_headers_to_entry(raw, 0, raw.len() as u64, 0).unwrap();
+        assert_eq!(entry.tz_offset, 0);
     }
 
     #[test]

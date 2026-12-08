@@ -247,7 +247,7 @@ pub fn export_html_with(
     let number = entry.sequence + 1;
     out.push_str(&format!(
         "<h1 class=\"sr-only\">Email {number:04} \u{2014} {} \u{2014} {}</h1>\n",
-        entry.date.format("%Y-%m-%d %H:%M"),
+        entry.local_date().format("%Y-%m-%d %H:%M"),
         escape_html(&entry.subject)
     ));
     out.push_str(&format!(
@@ -259,7 +259,10 @@ pub fn export_html_with(
     push_header(
         &mut out,
         "Date",
-        &entry.date.format("%a, %d %b %Y %H:%M:%S %z").to_string(),
+        &entry
+            .local_date()
+            .format("%a, %d %b %Y %H:%M:%S %z")
+            .to_string(),
     );
     push_header(&mut out, "From", &entry.from.display());
     if !entry.to.is_empty() {
@@ -507,6 +510,7 @@ mod tests {
             offset: 0,
             length: 0,
             date: chrono::Utc.with_ymd_and_hms(2024, 1, 4, 10, 0, 0).unwrap(),
+            tz_offset: 0,
             from: EmailAddress {
                 display_name: "Alice".to_string(),
                 address: "alice@example.com".to_string(),

@@ -96,6 +96,7 @@ mod tests {
             offset: idx * 1000,
             length: 500,
             date: Utc::now(),
+            tz_offset: 0,
             from: EmailAddress {
                 display_name: String::new(),
                 address: format!("user{}@example.com", idx),

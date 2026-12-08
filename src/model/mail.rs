@@ -1,6 +1,6 @@
 //! Core mail entry and body types.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, FixedOffset, Utc};
 
 use super::address::EmailAddress;
 use super::attachment::AttachmentMeta;
@@ -22,6 +22,11 @@ pub struct MailEntry {
     /// Parsed date from the `Date:` header.
     /// Falls back to the `From ` separator date, then to Unix epoch.
     pub date: DateTime<Utc>,
+
+    /// Offset of the original `Date:` header, in seconds east of UTC
+    /// (`+0100` → 3600). `date` stays in UTC so sorting and date searches
+    /// compare instants; views and exports use [`MailEntry::local_date`].
+    pub tz_offset: i32,
 
     /// Sender (first `From:` header).
     pub from: EmailAddress,
@@ -71,6 +76,19 @@ pub struct MailEntry {
 
     /// Sequential index within the MBOX (0, 1, 2, …).
     pub sequence: u64,
+}
+
+impl MailEntry {
+    /// The date as written in the `Date:` header: the same instant as
+    /// [`MailEntry::date`], in the sender's offset.
+    ///
+    /// Falls back to UTC when the stored offset is out of range.
+    pub fn local_date(&self) -> DateTime<FixedOffset> {
+        match FixedOffset::east_opt(self.tz_offset) {
+            Some(offset) => self.date.with_timezone(&offset),
+            None => self.date.fixed_offset(),
+        }
+    }
 }
 
 /// Full body of a message, loaded on demand.

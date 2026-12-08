@@ -170,8 +170,8 @@ mboxshell [FLAGS GLOBALES] <FICHERO>     # sin comando = abrir <FICHERO> en la T
 
 | Opción | Descripción |
 |--------|-------------|
-| `-f`, `--format <fmt>` | `eml` (por defecto), `csv`, `txt` (o `text`), `html`, `mbox` |
-| `-o`, `--output <ruta>` | Carpeta de salida (formatos por mensaje) o fichero (`csv`, `mbox`) — **obligatorio**. Si le das una carpeta, `csv`/`mbox` escriben dentro `export.csv` / `export.mbox`. |
+| `-f`, `--format <fmt>` | `eml` (por defecto), `csv`, `txt` (o `text`), `html`, `mbox`, `maildir`, `attachments`. Se pueden escribir varios formatos en una pasada, repitiendo la opción (`-f html -f csv`) o separándolos con comas (`-f html,csv,attachments`): el buzón se indexa, se abre y se filtra una sola vez. |
+| `-o`, `--output <ruta>` | Carpeta de salida (formatos por mensaje) o fichero (`csv`, `mbox`) — **obligatorio**. Si le das una carpeta, `csv`/`mbox` escriben dentro `export.csv` / `export.mbox`. Con varios formatos es siempre una carpeta, y todos escriben en ella. |
 | `--query <q>` | Exportar solo los mensajes que coincidan con esta [consulta](#7-búsqueda) |
 | `--qp` | Recodificar el texto de 8 bits como quoted-printable para que el `.eml` sea ASCII de 7 bits puro (ayuda a herramientas estrictas como `eml-extractor`). **Solo EML.** |
 | `--raw-html` | Mantener el cuerpo HTML original **sin sanear** (se conservan scripts, `on*`, iframes). Solo para archivado local — nunca sirvas estos ficheros. **Solo HTML.** |
@@ -194,6 +194,7 @@ mboxshell search correo.mbox "has:attachment subject:factura" --json
 mboxshell export correo.mbox -f csv -o resumen.csv
 mboxshell export correo.mbox -f eml -o ./salida/ --query "from:jefe after:2024-01-01" --qp
 mboxshell export correo.mbox -f html -o ./html/ --raw-html
+mboxshell export correo.mbox -f html,csv,attachments --dirname seq-no -o ./salida/
 mboxshell completions zsh > ~/.zfunc/_mboxshell
 ```
 
@@ -397,6 +398,8 @@ se lee como **(**`from:ana` OR `from:luis`**)** AND `subject:factura` — correo
 
 `OR` une *términos*. Los filtros `date:`, `before:`, `after:`, `size:` y `has:` se aplican siempre con AND por encima, así que un `OR` escrito al lado de uno de ellos lo deja como una condición normal.
 
+Las fechas se muestran, y se exportan, como las escribe la cabecera `Date:`, en la zona horaria del remitente (`10:00 +0100`). `date:`, `before:` y `after:` comparan días en UTC, así que para ellos un mensaje enviado poco después de medianoche al este de Greenwich puede caer en el día anterior.
+
 Repetir un filtro acota en vez de sustituir: `after:2024-01-01 before:2025-01-01` es todo 2024, y `size:>1mb size:<5mb` es lo que pese entre 1 y 5 MB.
 
 ### Texto libre de varias palabras
@@ -431,6 +434,7 @@ mboxshell search correo.mbox "has:attachment subject:factura" --json
 | Texto plano | `txt` / `text` | un `.txt` por mensaje | Cuerpo de texto decodificado |
 | HTML | `html` | un `.html` independiente por mensaje | Cuerpo saneado, imágenes integradas (`cid:`) incrustadas (`--no-inline-images` las deja fuera) e imágenes remotas bloqueadas por defecto (`--allow-remote-images` las conserva); `--raw-html` lo deja intacto (solo archivado local) |
 | MBOX | `mbox` | un único buzón `.mbox` nuevo | La selección escrita de vuelta como buzón. Los mensajes leídos de un MBOX se copian byte a byte; a los que no tienen línea sobre se les sintetiza la línea `From ` y el escapado de `From `. El fichero de origen nunca se modifica. |
+| Adjuntos | `attachments` | una carpeta por cada mensaje con adjuntos | Igual que el comando `attachments`, pero solo con los mensajes que elija `--query`. |
 | Maildir | `maildir` | un directorio Maildir (`cur/`, `new/`, `tmp/`) | Un fichero por mensaje en `cur/`, sin la línea `From ` del mbox y deshaciendo el escapado `>From `. `Status:`/`X-Status:` (y las etiquetas `Opened`/`Starred` de Gmail) pasan a flags de Maildir (`S`, `R`, `F`, `T`, `D`); la fecha de cada fichero es la del mensaje. Exportar a un Maildir existente añade y nunca sobrescribe. En Windows el separador de flags es `;` en vez de `:`. |
 
 Cada página HTML empieza con un encabezado oculto a la vista, `Email 0023 — 2024-03-05 09:08 — Asunto`, y un marcador invisible `__EMAIL_START_0023__`; el número es la posición del mensaje en el buzón, contando desde 1 (igual que `attachments --dirname seq-no`). Si conviertes las páginas a PDF con una herramienta como wkhtmltopdf y las unes, el encabezado se convierte en un marcador del PDF por mensaje y el marcador invisible indica dónde volver a partirlo. Los lectores de pantalla lo reciben como encabezado principal de la página.
@@ -440,15 +444,14 @@ Cada página HTML empieza con un encabezado oculto a la vista, `Email 0023 — 2
 mboxShell no genera PDF por sí mismo, pero la exportación HTML y la extracción de adjuntos están pensadas para que una herramienta externa termine el trabajo. [pdf-toolkit](https://github.com/ggrothendieck/pdf-toolkit), un CLI en Rust puro escrito justo para esto, convierte las páginas a PDF, incrusta los adjuntos de cada mensaje y lo une todo en un solo fichero:
 
 ```bash
-mboxshell export -f html --dirname seq-no --output salida buzon.mbox
-mboxshell attachments --dirname seq-no --output salida buzon.mbox
+mboxshell export -f html,attachments --dirname seq-no --output salida buzon.mbox
 cd salida
 pdf-toolkit html2pdf .
 pdf-toolkit attach-to-pdf . --level page
 pdf-toolkit merge . -o combinado.pdf
 ```
 
-Con `--dirname seq-no` los dos comandos comparten numeración: el mensaje `0023` queda en `0023.html` y sus adjuntos en `0023/`, que es lo que espera `attach-to-pdf`. Si vas a unirlos, usa `--level page` para que cada adjunto siga anclado a su mensaje; con un PDF por mensaje también sirve `--level document`, que muestran más visores. Las opciones de pdf-toolkit y cómo filtra los adjuntos están en su README.
+Con `--dirname seq-no` las páginas y las carpetas de adjuntos comparten numeración: el mensaje `0023` queda en `0023.html` y sus adjuntos en `0023/`, que es lo que espera `attach-to-pdf`. Si vas a unirlos, usa `--level page` para que cada adjunto siga anclado a su mensaje; con un PDF por mensaje también sirve `--level document`, que muestran más visores. Las opciones de pdf-toolkit y cómo filtra los adjuntos están en su README.
 
 Cualquier otro conversor de HTML a PDF también sirve para las páginas exportadas, aunque no incrustará los adjuntos. Dos opciones, cada una con su equilibrio entre velocidad y fidelidad:
 

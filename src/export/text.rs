@@ -39,7 +39,7 @@ pub fn export_text_opts(
     // Headers
     content.push_str(&format!(
         "Date:    {}\n",
-        entry.date.format("%a, %d %b %Y %H:%M:%S %z")
+        entry.local_date().format("%a, %d %b %Y %H:%M:%S %z")
     ));
     content.push_str(&format!("From:    {}\n", entry.from.display()));
 

@@ -121,7 +121,7 @@ pub fn render(frame: &mut Frame, app: &mut App, area: Rect) {
                 if is_selected { ">" } else { " " },
                 if is_marked { "*" } else { " " }
             );
-            let date = entry.date.format(date_format).to_string();
+            let date = entry.local_date().format(date_format).to_string();
 
             let from_display = if entry.from.display_name.is_empty() {
                 entry.from.address.clone()

@@ -99,6 +99,8 @@ enum ExportFormat {
     Mbox,
     // A Maildir (cur/new/tmp), one file per message
     Maildir,
+    // Every attachment, one folder per message, as the `attachments` command
+    Attachments,
 }
 
 impl ExportFormat {
@@ -111,6 +113,7 @@ impl ExportFormat {
             Self::Html => "html",
             Self::Mbox => "mbox",
             Self::Maildir => "maildir",
+            Self::Attachments => "attachments",
         }
     }
 }
@@ -196,11 +199,15 @@ enum Commands {
         /// MBOX file
         path: PathBuf,
         /// Output format. `mbox` writes the selection (see --query) to a
-        /// single new mailbox file; `maildir` writes it into a Maildir.
-        #[arg(short, long, value_enum, default_value_t = ExportFormat::Eml)]
-        format: ExportFormat,
-        /// Destination. A folder for eml/txt/html/maildir; a file for csv
-        /// and mbox (a folder gets `export.csv` / `export.mbox` inside it).
+        /// single new mailbox file; `maildir` writes it into a Maildir;
+        /// `attachments` extracts the attachments as the `attachments`
+        /// command does. Several formats can be done in one pass, repeated
+        /// (`-f html -f csv`) or comma-separated (`-f html,csv,attachments`).
+        #[arg(short, long = "format", value_enum, value_delimiter = ',', default_values_t = [ExportFormat::Eml])]
+        format: Vec<ExportFormat>,
+        /// Destination. A folder for eml/txt/html/maildir/attachments; a
+        /// file for csv and mbox (a folder gets `export.csv` /
+        /// `export.mbox` inside it). With several formats, always a folder.
         #[arg(short, long)]
         output: PathBuf,
         /// Only export the messages matching this search query
@@ -420,12 +427,12 @@ const ARG_HELP_ES: &[(&str, &str, &str)] = &[
     (
         "export",
         "format",
-        "Formato de salida. `mbox` escribe la selección (ver --query) en un buzón nuevo; `maildir`, en un Maildir",
+        "Formato de salida. `mbox` escribe la selección (ver --query) en un buzón nuevo; `maildir`, en un Maildir; `attachments` extrae los adjuntos como el comando `attachments`. Se pueden hacer varios en una pasada, repitiendo la opción (`-f html -f csv`) o separándolos con comas (`-f html,csv,attachments`)",
     ),
     (
         "export",
         "output",
-        "Destino. Una carpeta para eml/txt/html/maildir; un fichero para csv y mbox (en una carpeta se escribe `export.csv` / `export.mbox` dentro)",
+        "Destino. Una carpeta para eml/txt/html/maildir/attachments; un fichero para csv y mbox (en una carpeta se escribe `export.csv` / `export.mbox` dentro). Con varios formatos, siempre una carpeta",
     ),
     (
         "export",
@@ -623,7 +630,7 @@ fn run() -> anyhow::Result<()> {
             force,
         }) => cmd_export(
             &path,
-            format,
+            &format,
             &output,
             query.as_deref(),
             root_force || force,
@@ -930,34 +937,44 @@ fn cmd_search(path: &Path, query: &str, json: bool, force: bool) -> anyhow::Resu
 }
 
 /// Export messages from an MBOX file.
+///
+/// `formats` may name several formats (issue #61): the mailbox is indexed,
+/// opened and searched once, and each format is written in turn into the
+/// same `output` folder.
 fn cmd_export(
     path: &Path,
-    format: ExportFormat,
+    formats: &[ExportFormat],
     output: &Path,
     query: Option<&str>,
     force: bool,
     flags: ExportFlags,
     export_config: &mboxshell::config::ExportConfig,
 ) -> anyhow::Result<()> {
-    let ExportFlags {
-        qp,
-        raw_html,
-        allow_remote_images,
-        no_inline_images,
-        dirname,
-        seq_width,
-    } = flags;
+    let mut unique: Vec<ExportFormat> = Vec::with_capacity(formats.len());
+    for &f in formats {
+        if !unique.contains(&f) {
+            unique.push(f);
+        }
+    }
+    let several = unique.len() > 1;
     if !path.exists() {
         anyhow::bail!("{}: {}", i18n::err_file_not_found(), path.display());
     }
 
     // Resolve the configured name before indexing, so a typo costs nothing.
-    let dirname = resolve_dirname(dirname, export_config)?;
+    let dirname = resolve_dirname(flags.dirname, export_config)?;
+    if several && output.is_file() {
+        anyhow::bail!(
+            "{}: {}",
+            i18n::err_export_output_not_folder(),
+            output.display()
+        );
+    }
 
     let entries = builder::build_index(path, force, None)?;
     // Numbered over the whole mailbox even with --query, so the names
     // match the folders `attachments` creates (issue #39).
-    let naming = folder_naming(dirname, seq_width, export_config, entries.len());
+    let naming = folder_naming(dirname, flags.seq_width, export_config, entries.len());
     let mut store = mboxshell::store::reader::MboxStore::open(path)?;
 
     // Filter by query if provided
@@ -970,6 +987,46 @@ fn cmd_export(
 
     let selected: Vec<&mboxshell::model::mail::MailEntry> =
         indices.iter().map(|&i| &entries[i]).collect();
+
+    let mut failed_attachments = 0usize;
+    for format in unique {
+        failed_attachments += export_format(
+            format, several, path, output, &mut store, &selected, naming, flags,
+        )?;
+    }
+    if failed_attachments > 0 {
+        anyhow::bail!("{} {}", failed_attachments, i18n::cli_attachments_failed());
+    }
+
+    Ok(())
+}
+
+/// Write one export format for the selected messages.
+///
+/// `several` is true when other formats share the same `output`, which is
+/// then always a folder. Returns the number of attachments that could not be
+/// written (only `attachments` has any), so the caller fails at the end
+/// instead of leaving the other formats undone.
+#[allow(clippy::too_many_arguments)]
+fn export_format(
+    format: ExportFormat,
+    several: bool,
+    path: &Path,
+    output: &Path,
+    store: &mut mboxshell::store::reader::MboxStore,
+    selected: &[&mboxshell::model::mail::MailEntry],
+    naming: mboxshell::export::attachment::FolderNaming,
+    flags: ExportFlags,
+) -> anyhow::Result<usize> {
+    let ExportFlags {
+        qp,
+        raw_html,
+        allow_remote_images,
+        no_inline_images,
+        ..
+    } = flags;
+    // With several formats the destination is a folder, whatever its name.
+    let as_file = !several && output.extension().is_some();
 
     println!(
         "  {} {} {} ({}) \u{2192} {}",
@@ -995,8 +1052,8 @@ fn cmd_export(
         ExportFormat::Eml => {
             std::fs::create_dir_all(output)?;
             let paths = mboxshell::export::eml::export_multiple_eml_opts(
-                &mut store,
-                &selected,
+                store,
+                selected,
                 output,
                 qp,
                 Some(naming),
@@ -1013,7 +1070,7 @@ fn cmd_export(
             );
         }
         ExportFormat::Csv => {
-            let csv_path = if output.extension().is_some() {
+            let csv_path = if as_file {
                 output.to_path_buf()
             } else {
                 output.join("export.csv")
@@ -1024,7 +1081,7 @@ fn cmd_export(
             if let Some(parent) = csv_path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            mboxshell::export::csv::export_csv_named(&selected, &csv_path, Some(naming))?;
+            mboxshell::export::csv::export_csv_named(selected, &csv_path, Some(naming))?;
             pb.finish_and_clear();
             println!("  {} {}", i18n::cli_exported_csv(), csv_path.display());
         }
@@ -1055,7 +1112,7 @@ fn cmd_export(
                 let inline_images = if raw_html || no_inline_images {
                     InlineImages::default()
                 } else {
-                    InlineImages::load(&mut store, entry, &body)?
+                    InlineImages::load(store, entry, &body)?
                 };
                 mboxshell::export::html::export_html_with(
                     entry,
@@ -1081,7 +1138,7 @@ fn cmd_export(
         ExportFormat::Mbox => {
             // One new mailbox holding just the selection — the handover flow.
             // Like CSV this writes a file, not a folder of files.
-            let mbox_path = if output.extension().is_some() {
+            let mbox_path = if as_file {
                 output.to_path_buf()
             } else {
                 output.join("export.mbox")
@@ -1090,8 +1147,8 @@ fn cmd_export(
                 std::fs::create_dir_all(parent)?;
             }
             let count = mboxshell::export::mbox::export_mbox(
-                &mut store,
-                &selected,
+                store,
+                selected,
                 &mbox_path,
                 &|current, _total| {
                     pb.set_position(current as u64);
@@ -1108,8 +1165,8 @@ fn cmd_export(
         }
         ExportFormat::Maildir => {
             let count = mboxshell::export::maildir::export_maildir(
-                &mut store,
-                &selected,
+                store,
+                selected,
                 output,
                 &|current, _total| {
                     pb.set_position(current as u64);
@@ -1124,9 +1181,33 @@ fn cmd_export(
                 i18n::cli_mbox_messages()
             );
         }
+        ExportFormat::Attachments => {
+            let report = mboxshell::export::attachment::export_bulk_attachments(
+                store,
+                selected,
+                output,
+                naming,
+                &|current, _total| {
+                    pb.set_position(current as u64);
+                },
+            )?;
+            pb.finish_and_clear();
+            if report.paths.is_empty() && report.failed == 0 {
+                println!("  {}", i18n::cli_no_attachments_found());
+            } else {
+                println!(
+                    "  {} {} {} {}",
+                    i18n::cli_extracted(),
+                    report.paths.len(),
+                    i18n::cli_attachments_to(),
+                    output.display()
+                );
+            }
+            return Ok(report.failed);
+        }
     }
 
-    Ok(())
+    Ok(0)
 }
 
 /// Merge multiple MBOX files into one.
@@ -1334,7 +1415,7 @@ fn print_search_results_table(entries: &[mboxshell::model::mail::MailEntry], res
 
     for (i, &idx) in results.iter().enumerate() {
         let entry = &entries[idx];
-        let date = entry.date.format("%Y-%m-%d %H:%M").to_string();
+        let date = entry.local_date().format("%Y-%m-%d %H:%M").to_string();
         let from = if entry.from.display_name.is_empty() {
             &entry.from.address
         } else {
@@ -1375,7 +1456,7 @@ fn print_search_results_json(
             let e = &entries[idx];
             serde_json::json!({
                 "index": idx,
-                "date": e.date.to_rfc3339(),
+                "date": e.local_date().to_rfc3339(),
                 "from": {
                     "address": e.from.address,
                     "display_name": e.from.display_name,

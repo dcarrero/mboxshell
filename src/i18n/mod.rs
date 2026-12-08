@@ -307,6 +307,11 @@ msg!(
     "No se sobrescribe un buzón de entrada (mboxshell nunca modifica los originales)"
 );
 msg!(
+    err_export_output_not_folder,
+    "With several formats, --output must be a folder, not a file",
+    "Con varios formatos, --output tiene que ser una carpeta, no un fichero"
+);
+msg!(
     err_tui_not_implemented,
     "TUI not yet implemented. Use 'mboxshell index' to verify parsing.",
     "TUI a\u{fa}n no implementada. Usa 'mboxshell index' para verificar el parsing."

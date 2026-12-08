@@ -582,6 +582,7 @@ mod tests {
             offset: 0,
             length: 100,
             date: chrono::Utc.with_ymd_and_hms(2024, 1, 4, 9, 0, 0).unwrap(),
+            tz_offset: 0,
             from: EmailAddress {
                 display_name: "Test User".to_string(),
                 address: "test@example.com".to_string(),

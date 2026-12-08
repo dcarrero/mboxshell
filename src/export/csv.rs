@@ -92,7 +92,7 @@ fn write_csv(
 
     // Data rows
     for (i, entry) in entries.iter().enumerate() {
-        let date = entry.date.format("%Y-%m-%d %H:%M:%S").to_string();
+        let date = entry.local_date().format("%Y-%m-%d %H:%M:%S").to_string();
         let from = format!("{} <{}>", entry.from.display_name, entry.from.address);
         let to_str = join_guarded(entry.to.iter().map(format_address));
         let cc_str = join_guarded(entry.cc.iter().map(format_address));
@@ -279,6 +279,7 @@ mod tests {
             offset: 0,
             length: 10,
             date: chrono::Utc.with_ymd_and_hms(2024, 1, 4, 9, 0, 0).unwrap(),
+            tz_offset: 0,
             from: addr("-cmd", "e@x"),
             to: vec![addr("Ana", "a@x"), addr("=2+5", "b@x")],
             cc: vec![addr("@SUM(A1)", "c@x")],

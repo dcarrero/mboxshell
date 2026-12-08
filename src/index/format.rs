@@ -45,7 +45,10 @@ pub const MAGIC: &[u8; 8] = b"MBOXTUI\0";
 /// (a sidecar that arrived with the mailbox is no longer trusted), and
 /// `has_attachments` also covers single-part non-text messages and named or
 /// non-plain `text/*` parts. v6 files are rebuilt.
-pub const VERSION: u32 = 7;
+/// v8: `MailEntry` gained `tz_offset`, the offset of the original `Date:`
+/// header, so views and exports show the sender's time (issue #62). v7 files
+/// are rebuilt.
+pub const VERSION: u32 = 8;
 
 /// Fixed header size in bytes.
 pub const HEADER_SIZE: usize = 128;

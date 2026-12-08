@@ -170,8 +170,8 @@ mboxshell [GLOBAL FLAGS] <FILE>        # no command = open <FILE> in the TUI
 
 | Option | Description |
 |--------|-------------|
-| `-f`, `--format <fmt>` | `eml` (default), `csv`, `txt` (or `text`), `html`, `mbox` |
-| `-o`, `--output <path>` | Output directory (per-message formats) or file (`csv`, `mbox`) — **required**. Given a directory, `csv`/`mbox` write `export.csv` / `export.mbox` inside it. |
+| `-f`, `--format <fmt>` | `eml` (default), `csv`, `txt` (or `text`), `html`, `mbox`, `maildir`, `attachments`. Several formats are written in one pass, repeated (`-f html -f csv`) or comma-separated (`-f html,csv,attachments`): the mailbox is indexed, opened and searched once. |
+| `-o`, `--output <path>` | Output directory (per-message formats) or file (`csv`, `mbox`) — **required**. Given a directory, `csv`/`mbox` write `export.csv` / `export.mbox` inside it. With several formats it is always a directory, and they all write into it. |
 | `--query <q>` | Only export messages matching this [search query](#7-search) |
 | `--qp` | Re-encode 8-bit text as quoted-printable so the `.eml` is pure 7-bit ASCII (helps strict tools like `eml-extractor`). **EML only.** |
 | `--raw-html` | Keep the original HTML body **unsanitized** (scripts, `on*`, iframes preserved). For local archival only — never serve these files. **HTML only.** |
@@ -194,6 +194,7 @@ mboxshell search mail.mbox "has:attachment subject:invoice" --json
 mboxshell export mail.mbox -f csv -o summary.csv
 mboxshell export mail.mbox -f eml -o ./out/ --query "from:boss after:2024-01-01" --qp
 mboxshell export mail.mbox -f html -o ./html/ --raw-html
+mboxshell export mail.mbox -f html,csv,attachments --dirname seq-no -o ./out/
 mboxshell completions zsh > ~/.zfunc/_mboxshell
 ```
 
@@ -397,6 +398,8 @@ reads as **(**`from:alice` OR `from:bob`**)** AND `subject:invoice` — mail fro
 
 `OR` joins *terms*. The `date:`, `before:`, `after:`, `size:` and `has:` filters are always AND-ed on top, so an `OR` written next to one of them leaves it as a plain condition.
 
+Dates are shown, and exported, as the `Date:` header writes them, in the sender's time zone (`10:00 +0100`). `date:`, `before:` and `after:` compare days in UTC, so a message sent just after midnight east of Greenwich can fall on the previous day for them.
+
 Repeating a filter narrows instead of replacing: `after:2024-01-01 before:2025-01-01` is the whole of 2024, and `size:>1mb size:<5mb` is everything between 1 and 5 MB.
 
 ### Multi-word free text
@@ -431,6 +434,7 @@ mboxshell search mail.mbox "has:attachment subject:invoice" --json
 | Plain text | `txt` / `text` | one `.txt` per message | Decoded text body |
 | HTML | `html` | one standalone `.html` per message | Body sanitized, inline (`cid:`) images embedded (`--no-inline-images` leaves them out) and remote images blocked by default (`--allow-remote-images` keeps them); `--raw-html` keeps it untouched (local archival only) |
 | MBOX | `mbox` | a single new `.mbox` mailbox | The selection written back out as a mailbox. Messages read from an MBOX are copied byte for byte; ones without an envelope line get a `From ` line and `From `-quoting synthesized. The source file is never modified. |
+| Attachments | `attachments` | one folder per message with attachments | Same as the `attachments` command, but only for the messages `--query` selects. |
 | Maildir | `maildir` | a Maildir directory (`cur/`, `new/`, `tmp/`) | One file per message in `cur/`, without the mbox `From ` line and with `>From ` quoting undone. `Status:`/`X-Status:` (and Gmail's `Opened`/`Starred` labels) become Maildir flags (`S`, `R`, `F`, `T`, `D`); file times are set to the message date. Exporting into an existing Maildir adds to it and never overwrites. On Windows the flag separator is `;` instead of `:`. |
 
 Each HTML page starts with a visually hidden heading, `Email 0023 — 2024-03-05 09:08 — Subject`, and an invisible `__EMAIL_START_0023__` marker; the number is the message's position in the mailbox, counting from 1 (the same as `attachments --dirname seq-no`). If you convert the pages to PDF with a tool such as wkhtmltopdf and join them, the heading becomes a PDF bookmark per message and the marker shows where to split the document again. Screen readers get it as the page's main heading.
@@ -440,15 +444,14 @@ Each HTML page starts with a visually hidden heading, `Email 0023 — 2024-03-05
 mboxShell has no PDF output of its own, but its HTML export and attachment extraction are laid out so an external tool can finish the job. [pdf-toolkit](https://github.com/ggrothendieck/pdf-toolkit), a pure-Rust CLI written for exactly this, converts the pages to PDF, embeds each message's attachments and merges everything into one file:
 
 ```bash
-mboxshell export -f html --dirname seq-no --output outdir mail.mbox
-mboxshell attachments --dirname seq-no --output outdir mail.mbox
+mboxshell export -f html,attachments --dirname seq-no --output outdir mail.mbox
 cd outdir
 pdf-toolkit html2pdf .
 pdf-toolkit attach-to-pdf . --level page
 pdf-toolkit merge . -o combined.pdf
 ```
 
-With `--dirname seq-no` both commands share the numbering: message `0023` becomes `0023.html` and its attachments go to `0023/`, which is what `attach-to-pdf` expects. Use `--level page` when you merge, so every attachment stays pinned to its own message; with one PDF per message, `--level document` also works and more PDF viewers show it. See pdf-toolkit's README for its options and how it screens attachments.
+With `--dirname seq-no` the pages and the attachment folders share the numbering: message `0023` becomes `0023.html` and its attachments go to `0023/`, which is what `attach-to-pdf` expects. Use `--level page` when you merge, so every attachment stays pinned to its own message; with one PDF per message, `--level document` also works and more PDF viewers show it. See pdf-toolkit's README for its options and how it screens attachments.
 
 Any other HTML-to-PDF converter works on the exported pages too; it just won't embed the attachments. Two options, each trading speed for fidelity differently:
 

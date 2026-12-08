@@ -181,8 +181,7 @@ mboxshell export correo.mbox --format maildir -o ~/Maildir/Archivo
 mboxshell attachments correo.mbox --output ./adjuntos/
 
 # PDF: export HTML + adjuntos y después pdf-toolkit (ver el manual, «PDF»)
-mboxshell export correo.mbox -f html --dirname seq-no -o salida
-mboxshell attachments correo.mbox --dirname seq-no -o salida
+mboxshell export correo.mbox -f html,attachments --dirname seq-no -o salida
 
 # Combinar varios MBOX (los duplicados se eliminan por defecto)
 mboxshell merge archivo1.mbox archivo2.mbox -o combinado.mbox
@@ -205,7 +204,7 @@ mboxshell completions fish > ~/.config/fish/completions/mboxshell.fish
 | `mboxshell index <ruta> [-f/--force]` | Construir o reconstruir el indice binario |
 | `mboxshell stats <ruta> [--json]` | Mostrar estadisticas de un archivo MBOX |
 | `mboxshell search <ruta> <consulta> [--json]` | Buscar mensajes desde la linea de comandos |
-| `mboxshell export <ruta> -f <formato> -o <salida> [--query <q>]` | Exportar mensajes (formatos: eml, csv, txt, html, mbox, maildir) |
+| `mboxshell export <ruta> -f <formato> -o <salida> [--query <q>]` | Exportar mensajes (formatos: eml, csv, txt, html, mbox, maildir, attachments; varios a la vez con `-f html,csv`) |
 | `mboxshell merge <archivos...> -o <salida> [--no-dedup] [--source-header]` | Combinar varios archivos MBOX en uno |
 | `mboxshell attachments <ruta> -o <salida>` | Extraer todos los adjuntos |
 | `mboxshell completions <shell>` | Generar completions de shell (bash, zsh, fish, powershell, elvish) |
