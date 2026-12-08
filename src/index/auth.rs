@@ -16,7 +16,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use tracing::warn;
 
@@ -133,9 +133,8 @@ impl Tagger {
         // HMAC accepts a key of any length, so this cannot fail; a failure
         // would only ever make every index look foreign and be rebuilt.
         Self(
-            <Hmac<Sha256> as Mac>::new_from_slice(key).unwrap_or_else(|_| {
-                <Hmac<Sha256> as hmac::digest::KeyInit>::new(&Default::default())
-            }),
+            <Hmac<Sha256> as KeyInit>::new_from_slice(key)
+                .unwrap_or_else(|_| <Hmac<Sha256> as KeyInit>::new(&Default::default())),
         )
     }
 

@@ -389,7 +389,13 @@ pub fn cache_index_path_for(mbox_path: &Path) -> PathBuf {
 
     let mut hasher = Sha256::new();
     hasher.update(mbox_path.to_string_lossy().as_bytes());
-    let hash = format!("{:x}", hasher.finalize());
+    // Lower-case hex, as `{:x}` printed it with sha2 0.10: existing cache
+    // files keep their names.
+    let hash: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
 
     cache_dir.join(format!("{hash}.idx"))
 }

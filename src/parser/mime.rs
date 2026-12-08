@@ -267,7 +267,18 @@ fn extract_body_fallback(data: &[u8]) -> String {
 /// a sensible default (e.g. 100) otherwise.
 pub fn html_to_text(html: &str, width: usize) -> String {
     let width = width.max(20);
-    html2text::from_read(html.as_bytes(), width)
+    // Overflowing the width beats failing: a table nested deep enough can be
+    // wider than the terminal, and html2text would then return `TooNarrow`.
+    // `plain()` marks emphasis with `*`/`**` since html2text 0.13; the
+    // undecorated config with link footnotes reads like the old output.
+    html2text::config::plain_no_decorate()
+        .link_footnotes(true)
+        .allow_width_overflow()
+        .string_from_read(html.as_bytes(), width)
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "html2text failed; showing the HTML source");
+            html.to_string()
+        })
 }
 
 #[cfg(test)]
@@ -292,7 +303,7 @@ mod tests {
     fn test_html_to_text_basic() {
         let html = "<p>Hello <b>world</b></p><p>Second paragraph</p>";
         let text = html_to_text(html, 80);
-        assert!(text.contains("Hello world"));
+        assert!(text.contains("Hello world"), "{text:?}");
         assert!(text.contains("Second paragraph"));
     }
 
