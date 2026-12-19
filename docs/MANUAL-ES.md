@@ -184,6 +184,8 @@ mboxshell [FLAGS GLOBALES] <FICHERO>     # sin comando = abrir <FICHERO> en la T
 
 `attachments` nombra por defecto la carpeta de cada mensaje con su fecha y asunto (`20240305_090807_Factura`). Con `--dirname seq-no` la carpeta es la posición del mensaje en el buzón, contando desde 1 (`seq-no0` cuenta desde 0); los números se rellenan con ceros hasta los dígitos que pida el número de mensajes, o al menos hasta `--seq-width N`. Esa posición es el campo `index` de `search --json` (que cuenta desde 0), así que cada carpeta se empareja con su mensaje sin adivinar zonas horarias ni asuntos recortados. `attachment_dirname` y `attachment_seq_width` en `[export]` fijan los valores por defecto. `export` admite los mismos `--dirname` y `--seq-width`, con los mismos valores por defecto, para que un mensaje exportado y su carpeta de adjuntos se llamen igual; los números se rellenan según el buzón entero aunque `--query` exporte solo unos pocos mensajes.
 
+Importa la columna `File` del CSV como texto: pandas, Excel y otras herramientas pueden leer `0007` como el número 7, que ya no coincide con el nombre del fichero. En pandas, usa `pd.read_csv("index.csv", dtype={"File": "string"})`.
+
 `stats` informa de: ruta y tamaño del fichero, nº de mensajes, rango de fechas (más antiguo/más reciente), tamaño del índice, tiempo de indexado, nº y porcentaje de mensajes con adjuntos, el número de `Message-ID` duplicados (con el recuento de IDs únicos), cuántos mensajes no tienen `Message-ID` (si es 0 y no hay duplicados, el Message-ID sirve como clave única de ese buzón), y los 10 remitentes principales. Añade `--json` para una salida legible por máquina.
 
 #### Ejemplos

@@ -184,6 +184,8 @@ mboxshell [GLOBAL FLAGS] <FILE>        # no command = open <FILE> in the TUI
 
 `attachments` names each message's folder after its date and subject (`20240305_090807_Invoice`) by default. With `--dirname seq-no` the folder is the message's position in the mailbox, counting from 1 (`seq-no0` counts from 0); the numbers are zero-padded to as many digits as the message count needs, or to at least `--seq-width N`. That position is the `index` field of `search --json` (which counts from 0), so a folder can be matched back to its message without guessing time zones or truncated subjects. `attachment_dirname` and `attachment_seq_width` in `[export]` set the defaults. `export` takes the same `--dirname` and `--seq-width`, and the same config defaults, so an exported message and its attachment folder share a name; the numbers are padded for the whole mailbox even when `--query` exports only a few messages.
 
+Import the CSV's `File` column as text: pandas, Excel and other tools may read `0007` as the number 7, which no longer matches the file name. In pandas, use `pd.read_csv("index.csv", dtype={"File": "string"})`.
+
 `stats` reports: file path and size, message count, date range (oldest/newest), index size, indexing time, count and percentage of messages with attachments, the number of duplicate `Message-ID`s (with the count of unique IDs), how many messages have no `Message-ID` (when it is 0 and there are no duplicates, the Message-ID works as a unique key for that mailbox), and the top 10 senders. Add `--json` for a machine-readable object.
 
 #### Examples
